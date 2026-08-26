@@ -352,6 +352,17 @@
   }
   .detail-cat{margin:18px 0 8px;}
   .loading{padding:60px 20px; text-align:center; color:var(--muted); font-size:14px;}
+  .storage-warning{
+    background:#F6E3D6;
+    color:#8A3B1F;
+    border:1.5px solid #E3A427;
+    border-radius:12px;
+    padding:12px 14px;
+    font-size:13px;
+    line-height:1.5;
+    margin-bottom:14px;
+  }
+  .storage-warning strong{display:block; margin-bottom:2px; font-family:'Fraunces',serif; font-size:15px;}
 </style>
 </head>
 <body>
@@ -419,21 +430,40 @@ const RESET_ICON = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width=
 const CHECK_SVG = '<svg viewBox="0 0 24 24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>';
 
 // ---------------- storage ----------------
-async function loadAll(){
+let storageOK = true;
+function checkStorageAvailable(){
   try{
-    const r = await window.storage.get('recettes-data');
-    if(r && r.value){
-      const parsed = JSON.parse(r.value);
-      recipes = parsed.recipes || [];
-      checked = new Set(parsed.checked || []);
+    localStorage.setItem('__test__','1');
+    localStorage.removeItem('__test__');
+    return true;
+  }catch(e){
+    return false;
+  }
+}
+
+async function loadAll(){
+  storageOK = checkStorageAvailable();
+  try{
+    if(storageOK){
+      const raw = localStorage.getItem('recettes-data');
+      if(raw){
+        const parsed = JSON.parse(raw);
+        recipes = parsed.recipes || [];
+        checked = new Set(parsed.checked || []);
+      }
     }
   }catch(e){ /* no data yet */ }
   render();
 }
 async function persist(){
+  if(!storageOK){ render(); return; }
   try{
-    await window.storage.set('recettes-data', JSON.stringify({recipes, checked:[...checked]}));
-  }catch(e){ console.error('Erreur de sauvegarde', e); }
+    localStorage.setItem('recettes-data', JSON.stringify({recipes, checked:[...checked]}));
+  }catch(e){
+    storageOK = false;
+    console.error('Erreur de sauvegarde', e);
+    render();
+  }
 }
 
 // ---------------- helpers ----------------
@@ -479,12 +509,16 @@ function render(){
   });
 }
 
+function storageWarningHtml(){
+  return storageOK ? '' : `<div class="storage-warning"><strong>Sauvegarde impossible sur cet appareil</strong>Tes ajouts ne seront pas conservés après fermeture de l'app. Vérifie Réglages → Safari → Confidentialité et sécurité → désactive "Bloquer tous les cookies".</div>`;
+}
 function renderRecipes(){
+  const warning = storageWarningHtml();
   if(recipes.length === 0){
-    contentEl.innerHTML = `<div class="empty"><strong>Aucune recette pour l'instant</strong>Appuie sur + pour ajouter ta première idée de repas et ses ingrédients.</div>`;
+    contentEl.innerHTML = warning + `<div class="empty"><strong>Aucune recette pour l'instant</strong>Appuie sur + pour ajouter ta première idée de repas et ses ingrédients.</div>`;
     return;
   }
-  contentEl.innerHTML = recipes.map(r=>{
+  contentEl.innerHTML = warning + recipes.map(r=>{
     const ready = isRecipeReady(r);
     return `<div class="recipe-card" data-id="${r.id}">
       <div class="rc-main">
@@ -503,7 +537,7 @@ function renderCourses(){
   const agg = aggregateIngredients();
   const ready = recipes.filter(isRecipeReady);
 
-  let html = `<div class="banner">
+  let html = storageWarningHtml() + `<div class="banner">
     <div class="eyebrow">Réalisables avec tes achats</div>
     ${ ready.length
         ? `<div class="ready-list">${ready.map(r=>`<div class="ready-chip">${escapeHtml(r.name)}</div>`).join('')}</div>`
